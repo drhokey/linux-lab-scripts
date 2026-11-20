@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+    remove|upgrade|deconfigure)
+        echo "Підготовка до видалення/оновлення count-files..."
+        ;;
+esac
+
+#DEBHELPER#
+
+exit 0

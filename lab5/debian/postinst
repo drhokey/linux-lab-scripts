@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+    configure)
+        echo "Пакет count-files налаштовано. Конфігурація: /etc/count-files.conf"
+        ;;
+esac
+
+#DEBHELPER#
+
+exit 0
