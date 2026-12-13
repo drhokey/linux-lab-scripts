@@ -60,6 +60,7 @@ jobs:
           mkdir -p "$HOME/rpmbuild/SOURCES/${SRC_DIR}"
           cp count_files.sh "$HOME/rpmbuild/SOURCES/${SRC_DIR}/"
           [ -f count-files.conf ] && cp count-files.conf "$HOME/rpmbuild/SOURCES/${SRC_DIR}/"
+          [ -f count_files.1 ] && cp count_files.1 "$HOME/rpmbuild/SOURCES/${SRC_DIR}/"
           cd "$HOME/rpmbuild/SOURCES"
           tar czvf "${SRC_DIR}.tar.gz" "${SRC_DIR}"
 
