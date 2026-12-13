@@ -34,6 +34,11 @@ jobs:
       fail-fast: false
       matrix:
         distro: [fedora:41, fedora:42]
+        include:
+          - distro: fedora:41
+            distro_slug: fedora-41
+          - distro: fedora:42
+            distro_slug: fedora-42
     container: ${{ matrix.distro }}
     steps:
       - uses: actions/checkout@v4
@@ -42,9 +47,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /var/cache/dnf
-          key: dnf-${{ matrix.distro }}-${{ hashFiles('packaging/rpm/count-files.spec') }}
+          key: dnf-${{ matrix.distro_slug }}-${{ hashFiles('packaging/rpm/count-files.spec') }}
           restore-keys: |
-            dnf-${{ matrix.distro }}-
+            dnf-${{ matrix.distro_slug }}-
 
       - name: Install build tools
         run: dnf install -y rpm-build rpmdevtools tar gzip
@@ -73,7 +78,7 @@ jobs:
       - name: Upload RPM artifact
         uses: actions/upload-artifact@v4
         with:
-          name: rpm-package-${{ matrix.distro }}
+          name: rpm-package-${{ matrix.distro_slug }}
           path: ~/rpmbuild/RPMS/noarch/*.rpm
 
   build-deb:
