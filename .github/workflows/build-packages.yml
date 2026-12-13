@@ -30,8 +30,8 @@ jobs:
   build-rpm:
     needs: test-script
     runs-on: ubuntu-latest
-    fail-fast: false
     strategy:
+      fail-fast: false
       matrix:
         distro: [fedora:41, fedora:42]
     container: ${{ matrix.distro }}
@@ -73,8 +73,8 @@ jobs:
 
   build-deb:
     needs: test-script
-    fail-fast: false
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
