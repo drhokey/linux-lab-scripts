@@ -1,5 +1,11 @@
+
 pipeline {
     agent any
+
+    options {
+        skipDefaultCheckout(true)
+        disableConcurrentBuilds()
+    }
 
     environment {
         PACKAGE_NAME = 'count-files'
@@ -28,26 +34,47 @@ pipeline {
         stage('Build RPM') {
             agent {
                 docker {
-                    image 'fedora:latest'
+                    image 'oraclelinux:8'
                     args '-u root'
                 }
             }
+
             steps {
+                checkout scm
+
                 sh '''
                     set -e
-                    dnf install -y rpm-build rpmdevtools
+
+                    rm -f "${WORKSPACE}"/*.rpm
+
+                    dnf install -y rpm-build rpmdevtools tar gzip
+
                     rpmdev-setuptree
+
                     mkdir -p ~/rpmbuild/SOURCES/${PACKAGE_NAME}-${PACKAGE_VERSION}
-                    cp count_files.sh count-files.conf count_files.1 ~/rpmbuild/SOURCES/${PACKAGE_NAME}-${PACKAGE_VERSION}/
-                    (cd ~/rpmbuild/SOURCES && tar czvf ${PACKAGE_NAME}-${PACKAGE_VERSION}.tar.gz ${PACKAGE_NAME}-${PACKAGE_VERSION})
-                    cp ${WORKSPACE}/packaging/rpm/count-files.spec ~/rpmbuild/SPECS/
+
+                    cp count_files.sh count-files.conf count_files.1 \
+                        ~/rpmbuild/SOURCES/${PACKAGE_NAME}-${PACKAGE_VERSION}/
+
+                    cd ~/rpmbuild/SOURCES
+
+                    tar czvf ${PACKAGE_NAME}-${PACKAGE_VERSION}.tar.gz \
+                        ${PACKAGE_NAME}-${PACKAGE_VERSION}
+
+                    cp "${WORKSPACE}/packaging/rpm/count-files.spec" \
+                        ~/rpmbuild/SPECS/
+
                     rpmbuild -ba ~/rpmbuild/SPECS/count-files.spec
-                    rm -rf ${WORKSPACE}/out/rpm
-                    mkdir -p ${WORKSPACE}/out/rpm
-                    cp ~/rpmbuild/RPMS/noarch/*.rpm ${WORKSPACE}/out/rpm/
-                    ls -la ${WORKSPACE}/out/rpm/*.rpm
+
+                    cp ~/rpmbuild/RPMS/noarch/*.rpm "${WORKSPACE}/"
+
+                    chown 1000:1000 "${WORKSPACE}"/*.rpm
+                    chmod 644 "${WORKSPACE}"/*.rpm
+
+                    ls -lh "${WORKSPACE}"/*.rpm
                 '''
-                stash includes: 'out/rpm/*.rpm', name: 'rpm-pkg'
+
+                stash includes: '*.rpm', name: 'rpm-pkg'
             }
         }
 
@@ -58,21 +85,46 @@ pipeline {
                     args '-u root'
                 }
             }
+
             steps {
+                checkout scm
+
                 sh '''
                     set -e
+
                     export DEBIAN_FRONTEND=noninteractive
+
+                    rm -rf build
+                    rm -f "${WORKSPACE}"/*.deb
+
                     apt-get update
                     apt-get install -y build-essential debhelper devscripts
-                    rm -rf ${WORKSPACE}/build-deb ${WORKSPACE}/out/deb
-                    mkdir -p ${WORKSPACE}/build-deb/${PACKAGE_NAME}-${PACKAGE_VERSION} ${WORKSPACE}/out/deb
-                    cp count_files.sh count-files.conf count_files.1 ${WORKSPACE}/build-deb/${PACKAGE_NAME}-${PACKAGE_VERSION}/
-                    cp -r packaging/deb/debian ${WORKSPACE}/build-deb/${PACKAGE_NAME}-${PACKAGE_VERSION}/
-                    (cd ${WORKSPACE}/build-deb/${PACKAGE_NAME}-${PACKAGE_VERSION} && dpkg-buildpackage -us -uc -b)
-                    cp ${WORKSPACE}/build-deb/*.deb ${WORKSPACE}/out/deb/
-                    ls -la ${WORKSPACE}/out/deb/*.deb
+
+                    mkdir -p build/${PACKAGE_NAME}-${PACKAGE_VERSION}
+
+                    cp count_files.sh count-files.conf count_files.1 \
+                        build/${PACKAGE_NAME}-${PACKAGE_VERSION}/
+
+                    cp -r packaging/deb/debian \
+                        build/${PACKAGE_NAME}-${PACKAGE_VERSION}/
+
+                    cd build/${PACKAGE_NAME}-${PACKAGE_VERSION}
+
+                    dpkg-buildpackage -us -uc -b
+
+                    cp ../*.deb "${WORKSPACE}/"
+
+                    cd "${WORKSPACE}"
+
+                    chown 1000:1000 "${WORKSPACE}"/*.deb
+                    chmod 644 "${WORKSPACE}"/*.deb
+
+                    chown -R 1000:1000 build
+
+                    ls -lh "${WORKSPACE}"/*.deb
                 '''
-                stash includes: 'out/deb/*.deb', name: 'deb-pkg'
+
+                stash includes: '*.deb', name: 'deb-pkg'
             }
         }
 
@@ -83,14 +135,26 @@ pipeline {
                     args '-u root'
                 }
             }
+
             steps {
-                sh 'rm -rf ${WORKSPACE}/out/rpm'
+                sh 'rm -f ./*.rpm'
+
                 unstash 'rpm-pkg'
+
                 sh '''
                     set -e
-                    rpm -ivh out/rpm/${PACKAGE_NAME}-*.rpm
+
+                    ls -lh *.rpm
+
+                    rpm -ivh ${PACKAGE_NAME}-*.rpm
+
+                    rpm -q ${PACKAGE_NAME}
+
                     count_files
+
                     rpm -e ${PACKAGE_NAME}
+
+                    echo "RPM installation test passed"
                 '''
             }
         }
@@ -102,15 +166,30 @@ pipeline {
                     args '-u root'
                 }
             }
+
             steps {
-                sh 'rm -rf ${WORKSPACE}/out/deb'
+                sh 'rm -f ./*.deb'
+
                 unstash 'deb-pkg'
+
                 sh '''
                     set -e
+
                     export DEBIAN_FRONTEND=noninteractive
-                    dpkg -i out/deb/${PACKAGE_NAME}_*.deb || apt-get install -f -y
+
+                    ls -lh *.deb
+
+                    apt-get update
+
+                    apt-get install -y ./${PACKAGE_NAME}_*.deb
+
+                    dpkg -s ${PACKAGE_NAME}
+
                     count_files
+
                     apt-get remove -y ${PACKAGE_NAME}
+
+                    echo "DEB installation test passed"
                 '''
             }
         }
@@ -118,13 +197,21 @@ pipeline {
 
     post {
         success {
-            archiveArtifacts artifacts: 'out/rpm/*.rpm, out/deb/*.deb', allowEmptyArchive: true
+            unstash 'rpm-pkg'
+            unstash 'deb-pkg'
+
+            archiveArtifacts artifacts: '*.rpm, *.deb',
+                             fingerprint: true,
+                             allowEmptyArchive: false
+
             echo 'Build completed successfully!'
         }
+
         failure {
             echo 'Build failed!'
         }
-        always {
+
+        cleanup {
             deleteDir()
         }
     }
