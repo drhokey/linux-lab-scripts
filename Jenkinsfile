@@ -39,14 +39,15 @@ pipeline {
                     rpmdev-setuptree
                     mkdir -p ~/rpmbuild/SOURCES/${PACKAGE_NAME}-${PACKAGE_VERSION}
                     cp count_files.sh count-files.conf count_files.1 ~/rpmbuild/SOURCES/${PACKAGE_NAME}-${PACKAGE_VERSION}/
-                    cd ~/rpmbuild/SOURCES
-                    tar czvf ${PACKAGE_NAME}-${PACKAGE_VERSION}.tar.gz ${PACKAGE_NAME}-${PACKAGE_VERSION}
+                    (cd ~/rpmbuild/SOURCES && tar czvf ${PACKAGE_NAME}-${PACKAGE_VERSION}.tar.gz ${PACKAGE_NAME}-${PACKAGE_VERSION})
                     cp ${WORKSPACE}/packaging/rpm/count-files.spec ~/rpmbuild/SPECS/
                     rpmbuild -ba ~/rpmbuild/SPECS/count-files.spec
-                    cp ~/rpmbuild/RPMS/noarch/*.rpm ${WORKSPACE}/
-                    ls -la ${WORKSPACE}/*.rpm
+                    rm -rf ${WORKSPACE}/out/rpm
+                    mkdir -p ${WORKSPACE}/out/rpm
+                    cp ~/rpmbuild/RPMS/noarch/*.rpm ${WORKSPACE}/out/rpm/
+                    ls -la ${WORKSPACE}/out/rpm/*.rpm
                 '''
-                stash includes: '*.rpm', name: 'rpm-pkg'
+                stash includes: 'out/rpm/*.rpm', name: 'rpm-pkg'
             }
         }
 
@@ -63,16 +64,15 @@ pipeline {
                     export DEBIAN_FRONTEND=noninteractive
                     apt-get update
                     apt-get install -y build-essential debhelper devscripts
-                    mkdir -p build/${PACKAGE_NAME}-${PACKAGE_VERSION}
-                    cp count_files.sh count-files.conf count_files.1 build/${PACKAGE_NAME}-${PACKAGE_VERSION}/
-                    cp -r packaging/deb/debian build/${PACKAGE_NAME}-${PACKAGE_VERSION}/
-                    cd build/${PACKAGE_NAME}-${PACKAGE_VERSION}
-                    dpkg-buildpackage -us -uc -b
-                    cp ../*.deb ${WORKSPACE}/
-                    cd ${WORKSPACE}
-                    ls -la ${WORKSPACE}/*.deb
+                    rm -rf ${WORKSPACE}/build-deb ${WORKSPACE}/out/deb
+                    mkdir -p ${WORKSPACE}/build-deb/${PACKAGE_NAME}-${PACKAGE_VERSION} ${WORKSPACE}/out/deb
+                    cp count_files.sh count-files.conf count_files.1 ${WORKSPACE}/build-deb/${PACKAGE_NAME}-${PACKAGE_VERSION}/
+                    cp -r packaging/deb/debian ${WORKSPACE}/build-deb/${PACKAGE_NAME}-${PACKAGE_VERSION}/
+                    (cd ${WORKSPACE}/build-deb/${PACKAGE_NAME}-${PACKAGE_VERSION} && dpkg-buildpackage -us -uc -b)
+                    cp ${WORKSPACE}/build-deb/*.deb ${WORKSPACE}/out/deb/
+                    ls -la ${WORKSPACE}/out/deb/*.deb
                 '''
-                stash includes: '*.deb', name: 'deb-pkg'
+                stash includes: 'out/deb/*.deb', name: 'deb-pkg'
             }
         }
 
@@ -84,10 +84,11 @@ pipeline {
                 }
             }
             steps {
+                sh 'rm -rf ${WORKSPACE}/out/rpm'
                 unstash 'rpm-pkg'
                 sh '''
                     set -e
-                    rpm -ivh ${PACKAGE_NAME}-*.rpm
+                    rpm -ivh out/rpm/${PACKAGE_NAME}-*.rpm
                     count_files
                     rpm -e ${PACKAGE_NAME}
                 '''
@@ -102,11 +103,12 @@ pipeline {
                 }
             }
             steps {
+                sh 'rm -rf ${WORKSPACE}/out/deb'
                 unstash 'deb-pkg'
                 sh '''
                     set -e
                     export DEBIAN_FRONTEND=noninteractive
-                    dpkg -i ${PACKAGE_NAME}_*.deb || apt-get install -f -y
+                    dpkg -i out/deb/${PACKAGE_NAME}_*.deb || apt-get install -f -y
                     count_files
                     apt-get remove -y ${PACKAGE_NAME}
                 '''
@@ -116,7 +118,7 @@ pipeline {
 
     post {
         success {
-            archiveArtifacts artifacts: '*.rpm, *.deb', allowEmptyArchive: true
+            archiveArtifacts artifacts: 'out/rpm/*.rpm, out/deb/*.deb', allowEmptyArchive: true
             echo 'Build completed successfully!'
         }
         failure {
