@@ -61,6 +61,7 @@ pipeline {
                     cd build/${PACKAGE_NAME}-${PACKAGE_VERSION}
                     dpkg-buildpackage -us -uc -b
                     cp ../*.deb ${WORKSPACE}/
+            stash includes: '*.deb', name: 'deb-pkg'
                 '''
             }
         }
@@ -89,6 +90,7 @@ pipeline {
                 }
             }
             steps {
+                unstash 'deb-pkg'
                 sh '''
                     dpkg -i ${PACKAGE_NAME}_*.deb || apt-get install -f -y
                     count_files
