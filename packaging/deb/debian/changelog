@@ -1,4 +1,4 @@
-count-files (1.0-1) resolute; urgency=medium
+count-files (2.0-1) resolute; urgency=medium
 
   * Initial release with config, postinst, and prerm
 
