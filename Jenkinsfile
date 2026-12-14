@@ -16,9 +16,12 @@ pipeline {
 
         stage('Test Script') {
             steps {
-                sh 'chmod +x count_files.sh'
-                sh 'bash -n count_files.sh'
-                sh './count_files.sh'
+                sh '''
+                    set -e
+                    chmod +x count_files.sh
+                    bash -n count_files.sh
+                    ./count_files.sh
+                '''
             }
         }
 
@@ -31,6 +34,7 @@ pipeline {
             }
             steps {
                 sh '''
+                    set -e
                     dnf install -y rpm-build rpmdevtools
                     rpmdev-setuptree
                     mkdir -p ~/rpmbuild/SOURCES/${PACKAGE_NAME}-${PACKAGE_VERSION}
@@ -40,7 +44,9 @@ pipeline {
                     cp ${WORKSPACE}/packaging/rpm/count-files.spec ~/rpmbuild/SPECS/
                     rpmbuild -ba ~/rpmbuild/SPECS/count-files.spec
                     cp ~/rpmbuild/RPMS/noarch/*.rpm ${WORKSPACE}/
+                    ls -la ${WORKSPACE}/*.rpm
                 '''
+                stash includes: '*.rpm', name: 'rpm-pkg'
             }
         }
 
@@ -53,6 +59,8 @@ pipeline {
             }
             steps {
                 sh '''
+                    set -e
+                    export DEBIAN_FRONTEND=noninteractive
                     apt-get update
                     apt-get install -y build-essential debhelper devscripts
                     mkdir -p build/${PACKAGE_NAME}-${PACKAGE_VERSION}
@@ -61,8 +69,10 @@ pipeline {
                     cd build/${PACKAGE_NAME}-${PACKAGE_VERSION}
                     dpkg-buildpackage -us -uc -b
                     cp ../*.deb ${WORKSPACE}/
-            stash includes: '*.deb', name: 'deb-pkg'
+                    cd ${WORKSPACE}
+                    ls -la ${WORKSPACE}/*.deb
                 '''
+                stash includes: '*.deb', name: 'deb-pkg'
             }
         }
 
@@ -74,7 +84,9 @@ pipeline {
                 }
             }
             steps {
+                unstash 'rpm-pkg'
                 sh '''
+                    set -e
                     rpm -ivh ${PACKAGE_NAME}-*.rpm
                     count_files
                     rpm -e ${PACKAGE_NAME}
@@ -92,6 +104,8 @@ pipeline {
             steps {
                 unstash 'deb-pkg'
                 sh '''
+                    set -e
+                    export DEBIAN_FRONTEND=noninteractive
                     dpkg -i ${PACKAGE_NAME}_*.deb || apt-get install -f -y
                     count_files
                     apt-get remove -y ${PACKAGE_NAME}
@@ -102,7 +116,7 @@ pipeline {
 
     post {
         success {
-            archiveArtifacts artifacts: '*.rpm, *.deb'
+            archiveArtifacts artifacts: '*.rpm, *.deb', allowEmptyArchive: true
             echo 'Build completed successfully!'
         }
         failure {
